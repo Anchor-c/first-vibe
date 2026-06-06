@@ -1,0 +1,1808 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🍅 番茄闹钟 - Pomodoro Timer</title>
+<style>
+/* ================================================================
+   CSS 变量定义 & 全局重置 (CSS Variables & Reset)
+   ================================================================ */
+:root {
+  /* ---- 主色调：红色系（专注阶段使用） ---- */
+  --red: #E74C3C;           /* 主红色 */
+  --red-dark: #C0392B;      /* 深红色（hover 状态） */
+  --red-light: #FADBD8;     /* 浅红色（背景/标签） */
+
+  /* ---- 辅助色：绿色系（短休息阶段使用） ---- */
+  --green: #27AE60;         /* 主绿色 */
+  --green-dark: #1E8449;    /* 深绿色（hover 状态） */
+  --green-light: #D5F5E3;   /* 浅绿色（背景/标签） */
+
+  /* ---- 辅助色：蓝色系（长休息阶段使用） ---- */
+  --blue: #2980B9;          /* 主蓝色 */
+  --blue-dark: #1F6FA5;     /* 深蓝色（hover 状态） */
+  --blue-light: #D6EAF8;    /* 浅蓝色（背景/标签） */
+
+  /* ---- 中性色 & 布局 ---- */
+  --bg: #FFF5F5;            /* 页面背景色（淡粉） */
+  --bg-desktop: #FDEBD0;    /* 桌面端背景色（暖黄） */
+  --card-bg: #FFFFFF;       /* 卡片/容器背景色 */
+  --text: #2C3E50;          /* 主文字颜色（深灰蓝） */
+  --text-light: #7F8C8D;    /* 辅助文字颜色（浅灰） */
+  --border: #ECF0F1;        /* 边框/分割线颜色 */
+  --shadow: 0 4px 20px rgba(0,0,0,0.08);  /* 卡片阴影 */
+  --surface: #FAFAFA;       /* 通用浅灰表面（任务项、统计卡片） */
+  --surface-hover: #F0F0F0; /* 浅灰表面 hover */
+
+  /* ---- 运行状态（橙色） ---- */
+  --orange: #F39C12;        /* 运行中主按钮颜色 */
+  --orange-dark: #E67E22;   /* 运行中主按钮 hover */
+
+  /* ---- 计时器圆环相关 ---- */
+  --ring-size: 280px;       /* SVG 圆环的容器尺寸 */
+  --ring-stroke: 12;        /* 圆环描边宽度 */
+}
+
+/* ---- 全局重置：清除默认边距，设置盒模型为 border-box ---- */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ---- Body 基础样式 ---- */
+body {
+  /* 系统字体栈：优先使用系统原生字体，保证在各平台的最佳显示效果 */
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: var(--bg);             /* 使用 CSS 变量 */
+  color: var(--text);
+  min-height: 100vh;                 /* 最小高度撑满视口 */
+  display: flex;
+  justify-content: center;           /* 水平居中 */
+  align-items: center;               /* 垂直居中 */
+  user-select: none;                 /* 禁止用户选中文字（提升触感体验） */
+  -webkit-user-select: none;         /* Safari/旧版 iOS 兼容 */
+}
+
+/* ---- 应用主容器 ---- */
+.app {
+  width: 100%;
+  max-width: 420px;                  /* 最大宽度限制，模拟手机 App 宽度 */
+  min-height: 100vh;                 /* 移动端撑满全屏 */
+  display: flex;
+  flex-direction: column;            /* 纵向布局：header → timer → content → nav */
+  background: var(--card-bg);
+  box-shadow: var(--shadow);         /* 桌面端显示阴影卡片效果 */
+}
+
+/* ================================================================
+   顶部标题栏 (Header)
+   ================================================================ */
+.header {
+  text-align: center;
+  padding: 24px 20px 12px;           /* 上 24px 下 12px，给标题足够呼吸空间 */
+}
+.header h1 {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--red);                 /* 标题用品牌红色 */
+  letter-spacing: 1px;               /* 字间距微调，提升质感 */
+}
+.header h1 .icon { font-size: 26px; } /* emoji 图标略大于文字 */
+
+/* ================================================================
+   计时器区域 (Timer Section)
+   包含：圆环进度条 + 时间显示 + 阶段标签 + 番茄计数点
+   ================================================================ */
+.timer-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 20px 16px;
+  flex-shrink: 0;                    /* 不允许收缩，保证计时器始终可见 */
+}
+
+/* ---- SVG 圆环容器：使用 relative 定位，内部叠加层用 absolute ---- */
+.ring-container {
+  position: relative;
+  width: var(--ring-size);
+  height: var(--ring-size);
+}
+
+/* SVG 旋转 -90deg，让进度弧线从 12 点钟方向开始绘制 */
+.ring-container svg {
+  transform: rotate(-90deg);
+  width: 100%;
+  height: 100%;
+}
+
+/* 背景圆环与进度圆环共用属性 */
+.ring-bg, .ring-progress {
+  fill: none;                        /* SVG 圆形不填充 */
+  stroke-width: var(--ring-stroke);  /* 描边宽度 */
+}
+
+/* 背景圆环（灰色底环） */
+.ring-bg {
+  stroke: var(--border);             /* 描边颜色 */
+}
+
+/* 进度圆环（彩色覆盖环），通过 stroke-dashoffset 控制进度 */
+.ring-progress {
+  stroke: var(--red);                /* 默认红色（专注阶段） */
+  stroke-linecap: round;             /* 圆角端点 */
+  transition: stroke 0.4s, stroke-dashoffset 0.3s linear; /* 颜色切换+进度动画 */
+}
+
+/* 不同阶段的进度环颜色 */
+.ring-progress.break { stroke: var(--green); }       /* 短休息：绿色 */
+.ring-progress.long-break { stroke: var(--blue); }   /* 长休息：蓝色 */
+
+/* 时间显示层：绝对定位覆盖在 SVG 圆环上方 */
+.timer-display {
+  position: absolute;
+  inset: 0;                          /* 等同于 top/right/bottom/left: 0 */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 大号时间数字 */
+.timer-time {
+  font-size: 56px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums; /* 等宽数字，防止数字跳动 */
+  letter-spacing: 2px;
+  color: var(--text);
+}
+
+/* 阶段标签（专注/短休息/长休息） */
+.timer-phase {
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-top: 4px;
+  padding: 4px 14px;
+  border-radius: 20px;               /* 胶囊形状 */
+  background: var(--red-light);      /* 默认红色浅底 */
+  color: var(--red-dark);            /* 深红文字 */
+}
+.timer-phase.break { background: var(--green-light); color: var(--green-dark); }
+.timer-phase.long-break { background: var(--blue-light); color: var(--blue-dark); }
+
+/* ---- 番茄周期指示点 ---- */
+.cycle-dots {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.cycle-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;                /* 圆形 */
+  background: var(--border);          /* 默认灰色（未完成） */
+  transition: background 0.3s;
+}
+.cycle-dot.done { background: var(--red); }                         /* 已完成：红色实心 */
+.cycle-dot.current { background: var(--red); box-shadow: 0 0 0 3px var(--red-light); } /* 当前：红色+光晕 */
+
+/* ================================================================
+   控制区域 (Controls)
+   包含：当前任务提示 + 跳过/开始/重置按钮
+   ================================================================ */
+.active-task {
+  font-size: 13px;
+  color: var(--text-light);
+  text-align: center;
+  margin-top: 10px;
+  min-height: 20px;                  /* 即使为空也占位，防止布局抖动 */
+}
+.active-task span {
+  color: var(--red);                 /* 任务名用红色高亮 */
+  font-weight: 600;
+}
+
+/* 按钮组 */
+.controls {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+  align-items: center;
+}
+
+/* ---- 通用按钮样式 ---- */
+.btn {
+  border: none;
+  border-radius: 25px;               /* 胶囊形按钮 */
+  padding: 12px 24px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s; /* 背景和缩放平滑过渡 */
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;                          /* icon 与文字间距 */
+}
+
+.btn:active { transform: scale(0.95); } /* 点击时微缩，提供按压反馈 */
+
+/* 主按钮（开始/暂停） */
+.btn-primary {
+  background: var(--red);
+  color: white;
+  padding: 14px 36px;                /* 比普通按钮更大更突出 */
+  font-size: 16px;
+  box-shadow: 0 4px 14px rgba(231,76,60,0.35); /* 红色发光阴影 */
+}
+.btn-primary:hover { background: var(--red-dark); }
+/* 运行中状态：橙色 */
+.btn-primary.running { background: var(--orange); box-shadow: 0 4px 14px rgba(243,156,18,0.35); }
+.btn-primary.running:hover { background: var(--orange-dark); }
+
+/* 次要按钮 */
+.btn-secondary {
+  background: var(--border);
+  color: var(--text);
+  padding: 10px 18px;
+  font-size: 14px;
+}
+.btn-secondary:hover { background: #DEE2E6; }
+
+/* 跳过/重置按钮（文字型） */
+.btn-skip {
+  background: transparent;
+  color: var(--text-light);
+  padding: 10px;
+  font-size: 13px;
+}
+.btn-skip:hover { color: var(--text); }
+
+/* ================================================================
+   中间内容区 (Content Area)
+   可滚动，容纳任务/统计/设置三个页面
+   ================================================================ */
+.content-area {
+  flex: 1;                           /* 占满剩余空间 */
+  overflow-y: auto;                  /* 内容过多时可滚动 */
+  padding: 0 20px 16px;
+}
+
+/* 页面切换：通过 .active 类控制显示/隐藏 */
+.page { display: none; }
+.page.active { display: block; }
+
+/* ================================================================
+   任务列表页 (Tasks Page)
+   ================================================================ */
+
+/* 任务输入区域 */
+.task-input-wrap {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* 输入框 */
+.task-input-wrap input {
+  flex: 1;                           /* 占满剩余宽度 */
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+  outline: none;                     /* 移除默认聚焦轮廓 */
+  transition: border-color 0.2s;
+}
+.task-input-wrap input:focus { border-color: var(--red); } /* 聚焦时边框变红 */
+
+/* 添加按钮（基于 .btn 的变体） */
+.task-input-wrap .btn-add {
+  background: var(--red);
+  color: white;
+  border-radius: 12px;               /* 方角，区别于胶囊形 */
+}
+.task-input-wrap .btn-add:hover { background: var(--red-dark); }
+
+/* 任务列表 */
+.task-list { list-style: none; }     /* 去除默认列表样式 */
+
+/* 单条任务项 */
+.task-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);          /* 浅灰背景区分每条任务 */
+  margin-bottom: 6px;
+  transition: all 0.2s;
+}
+.task-item:hover { background: var(--surface-hover); } /* hover 时略深 */
+
+/* 任务完成复选框（圆形） */
+.task-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;                /* 圆形复选框 */
+  border: 2px solid #CCC;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;                    /* 不收缩，保持固定大小 */
+  transition: all 0.2s;
+  font-size: 12px;
+  color: transparent;                /* 未完成时 ✓ 不可见 */
+}
+.task-check.done {
+  background: var(--green);          /* 完成状态：绿色填充 */
+  border-color: var(--green);
+  color: white;                      /* ✓ 变白色可见 */
+}
+
+/* 任务标题 */
+.task-title {
+  flex: 1;                           /* 占满剩余空间，把操作按钮推到右侧 */
+  font-size: 14px;
+  color: var(--text);
+}
+.task-title.done {
+  text-decoration: line-through;     /* 已完成：删除线 */
+  color: var(--text-light);          /* + 变浅 */
+}
+
+/* 番茄计数 */
+.task-pomos {
+  font-size: 12px;
+  color: var(--text-light);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* 任务操作按钮区（聚焦/删除） */
+.task-actions {
+  display: flex;
+  gap: 4px;
+}
+
+/* 操作按钮 */
+.task-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: all 0.15s;
+  color: var(--text-light);
+}
+.task-btn:hover { background: #EEE; }
+.task-btn.delete:hover { color: var(--red); background: var(--red-light); }  /* 删除按钮 hover 变红 */
+.task-btn.focus:hover { color: var(--red); }                                 /* 聚焦按钮 hover 变红 */
+
+/* 空状态提示 */
+.empty-state {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--text-light);
+}
+.empty-state .icon { font-size: 40px; margin-bottom: 8px; }
+.empty-state p { font-size: 14px; }
+
+/* ================================================================
+   统计页 (Stats Page)
+   ================================================================ */
+
+/* 统计卡片网格（2列） */
+.stats-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;    /* 等宽两列 */
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+/* 单个统计卡片 */
+.stat-card {
+  background: var(--surface);         /* 浅灰卡片背景 */
+  border-radius: 14px;
+  padding: 16px;
+  text-align: center;
+}
+.stat-card .number {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--red);                 /* 数字用红色突出 */
+}
+.stat-card .label {
+  font-size: 12px;
+  color: var(--text-light);
+  margin-top: 4px;
+}
+
+/* 图表标题 */
+.chart-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  color: var(--text);
+}
+
+/* 柱状图容器 */
+.bar-chart {
+  display: flex;
+  align-items: flex-end;             /* 柱子底部对齐 */
+  gap: 8px;
+  height: 140px;
+  padding: 0 4px;
+}
+
+/* 每根柱子的列容器 */
+.bar-col {
+  flex: 1;                           /* 等宽分配 */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  justify-content: flex-end;         /* 内容底部对齐 */
+}
+
+/* 柱子本身 */
+.bar {
+  width: 100%;
+  max-width: 40px;
+  background: var(--red-light);      /* 默认浅红色 */
+  border-radius: 8px 8px 0 0;       /* 只有顶部圆角 */
+  transition: height 0.4s ease;      /* 高度变化动画 */
+  position: relative;
+  min-height: 4px;                   /* 即使是 0 也有微小高度占位 */
+}
+.bar.today { background: var(--red); } /* 今天的柱子用深红色突出 */
+
+.bar-value {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.bar-label {
+  font-size: 11px;
+  color: var(--text-light);
+}
+
+/* ================================================================
+   设置页 (Settings Page)
+   ================================================================ */
+
+.settings-group {
+  margin-bottom: 20px;
+}
+
+/* 分组标题 */
+.settings-group h3 {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--text-light);
+  margin-bottom: 10px;
+}
+
+/* 每一行设置项 */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;    /* 标签左，输入右 */
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border); /* 底部分割线 */
+}
+.setting-row:last-child { border-bottom: none; } /* 最后一行无线 */
+
+.setting-row label {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* 输入组件（输入框 + 单位文字） */
+.setting-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting-input input {
+  width: 60px;
+  text-align: center;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.setting-input input:focus { border-color: var(--red); }
+
+.setting-input span {
+  font-size: 13px;
+  color: var(--text-light);
+}
+
+/* 恢复默认按钮 */
+.btn-reset-settings {
+  width: 100%;
+  background: var(--border);
+  border: none;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: var(--text);
+}
+.btn-reset-settings:hover { background: #DEE2E6; }
+
+/* ================================================================
+   底部导航栏 (Bottom Nav)
+   ================================================================ */
+.bottom-nav {
+  display: flex;
+  border-top: 1px solid var(--border); /* 顶部分割线 */
+  flex-shrink: 0;                      /* 不收缩，始终固定在底部 */
+}
+
+/* 每个导航项 */
+.nav-item {
+  flex: 1;                             /* 三个按钮等宽 */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 8px 16px;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: var(--text-light);            /* 默认浅色 */
+  transition: color 0.2s;                /* 颜色切换平滑过渡 */
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.nav-item .nav-icon { font-size: 20px; }  /* 导航图标 */
+.nav-item.active { color: var(--red); }    /* 当前选中页用红色高亮 */
+
+/* ================================================================
+   Toast 提示 (Toast Notification)
+   顶部居中的轻提示，自动消失
+   ================================================================ */
+.toast {
+  position: fixed;                     /* 固定定位，不随页面滚动 */
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);         /* 水平居中 */
+  background: #2C3E50;
+  color: white;
+  padding: 10px 24px;
+  border-radius: 25px;                 /* 胶囊形 */
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0;                          /* 默认透明（隐藏） */
+  transition: opacity 0.3s;            /* 淡入淡出 */
+  pointer-events: none;                /* 不阻挡下层元素的交互 */
+  z-index: 100;                        /* 保证在最顶层 */
+}
+.toast.show { opacity: 1; }            /* 显示状态 */
+
+/* ================================================================
+   响应式适配 (Responsive Design)
+   ================================================================ */
+
+/* 平板/桌面端（宽度 ≥ 768px） */
+@media (min-width: 768px) {
+  .app {
+    min-height: auto;                  /* 取消全屏高度 */
+    border-radius: 24px;               /* 大圆角卡片效果 */
+    margin: 20px;
+    max-height: 90vh;                  /* 限制最大高度，防止超出屏幕 */
+  }
+  body { background: var(--bg-desktop); }  /* 桌面端换暖色背景 */
+}
+
+/* 小屏手机（宽度 ≤ 360px） */
+@media (max-width: 360px) {
+  :root { --ring-size: 240px; }        /* 缩小圆环 */
+  .timer-time { font-size: 46px; }     /* 缩小时间字体 */
+  .controls { gap: 8px; }              /* 缩小按钮间距 */
+  .btn { padding: 10px 16px; font-size: 14px; }
+  .btn-primary { padding: 12px 28px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ================================================================
+     应用主容器
+     结构：Header → Timer → Content → BottomNav
+     ================================================================ -->
+<div class="app">
+
+  <!-- ========== 顶部标题栏 ========== -->
+  <header class="header">
+    <h1><span class="icon">🍅</span> 番茄闹钟</h1>
+  </header>
+
+  <!-- ========== 计时器区域 ========== -->
+  <section class="timer-section">
+    <!--
+      SVG 圆环进度条
+      viewBox="0 0 200 200" 定义坐标系为 200x200
+      r="94" 圆半径，周长 = 2*π*94 ≈ 590.62，用作 stroke-dasharray
+    -->
+    <div class="ring-container" id="ringContainer">
+      <!-- SVG 圆环：背景环 + 进度环 -->
+      <svg viewBox="0 0 200 200">
+        <!-- 灰色底环 -->
+        <circle class="ring-bg" cx="100" cy="100" r="94"/>
+        <!-- 彩色进度环，stroke-dashoffset 由 JS 动态更新来反映进度 -->
+        <circle class="ring-progress" id="ringProgress" cx="100" cy="100" r="94"
+                stroke-dasharray="590.62" stroke-dashoffset="0"/>
+      </svg>
+
+      <!-- 时间显示层（叠加在圆环上方） -->
+      <div class="timer-display">
+        <!-- 倒计时数字 MM:SS -->
+        <div class="timer-time" id="timerTime">25:00</div>
+        <!-- 当前阶段标签：专注 / 短休息 / 长休息 -->
+        <div class="timer-phase" id="timerPhase">专注</div>
+        <!-- 番茄周期指示点（显示当前是这一轮的第几个番茄） -->
+        <div class="cycle-dots" id="cycleDots"></div>
+      </div>
+    </div>
+
+    <!-- 当前关联的任务名称 -->
+    <div class="active-task" id="activeTask"></div>
+
+    <!-- 控制按钮组 -->
+    <div class="controls">
+      <!-- 跳过按钮：跳过当前阶段（专注→休息 或 休息→专注） -->
+      <button class="btn btn-skip" id="btnSkip" title="跳过当前阶段">跳过</button>
+      <!-- 主按钮：开始 / 暂停（文字和样式随状态变化） -->
+      <button class="btn btn-primary" id="btnStart">▶ 开始</button>
+      <!-- 重置按钮：回到初始状态 -->
+      <button class="btn btn-skip" id="btnReset" title="重置">↺</button>
+    </div>
+  </section>
+
+  <!-- ========== 中间内容区（可切换页面） ========== -->
+  <div class="content-area">
+
+    <!-- ===== 任务列表页（默认显示） ===== -->
+    <div class="page active" id="pageTasks">
+      <!-- 任务输入框 + 添加按钮 -->
+      <div class="task-input-wrap">
+        <input type="text" id="taskInput" placeholder="添加新任务..." maxlength="100">
+        <button class="btn btn-add" id="btnAddTask">＋</button>
+      </div>
+      <!-- 任务列表（JS 动态渲染） -->
+      <ul class="task-list" id="taskList"></ul>
+      <!-- 无任务时的空状态提示 -->
+      <div class="empty-state" id="taskEmpty">
+        <div class="icon">📝</div>
+        <p>还没有任务，添加一个吧</p>
+      </div>
+    </div>
+
+    <!-- ===== 统计页 ===== -->
+    <div class="page" id="pageStats">
+      <!-- 顶部统计卡片 -->
+      <div class="stats-summary">
+        <div class="stat-card">
+          <div class="number" id="statTotalPomos">0</div>
+          <div class="label">完成番茄数</div>
+        </div>
+        <div class="stat-card">
+          <div class="number" id="statTotalTime">0h</div>
+          <div class="label">总专注时长</div>
+        </div>
+      </div>
+      <!-- 近 7 天柱状图 -->
+      <div class="chart-title">📊 近 7 天番茄数</div>
+      <div class="bar-chart" id="barChart"></div>
+      <!-- 无数据时的空状态 -->
+      <div class="empty-state" id="statsEmpty" style="display:none">
+        <div class="icon">🍅</div>
+        <p>开始你的第一个番茄吧！</p>
+      </div>
+    </div>
+
+    <!-- ===== 设置页 ===== -->
+    <div class="page" id="pageSettings">
+      <div class="settings-group">
+        <h3>⏱ 时长设置</h3>
+        <!-- 专注时长：默认 25 分钟 -->
+        <div class="setting-row">
+          <label>专注时长</label>
+          <div class="setting-input">
+            <input type="number" id="setFocus" min="1" max="120">
+            <span>分钟</span>
+          </div>
+        </div>
+        <!-- 短休息时长：默认 5 分钟 -->
+        <div class="setting-row">
+          <label>短休息</label>
+          <div class="setting-input">
+            <input type="number" id="setShortBreak" min="1" max="60">
+            <span>分钟</span>
+          </div>
+        </div>
+        <!-- 长休息时长：默认 15 分钟 -->
+        <div class="setting-row">
+          <label>长休息</label>
+          <div class="setting-input">
+            <input type="number" id="setLongBreak" min="1" max="60">
+            <span>分钟</span>
+          </div>
+        </div>
+        <!-- 长休息间隔：每完成 N 个番茄后触发一次长休息，默认 4 -->
+        <div class="setting-row">
+          <label>长休息间隔</label>
+          <div class="setting-input">
+            <input type="number" id="setInterval" min="2" max="10">
+            <span>个番茄</span>
+          </div>
+        </div>
+      </div>
+      <!-- 恢复默认按钮 -->
+      <button class="btn-reset-settings" id="btnResetSettings">恢复默认设置</button>
+    </div>
+  </div>
+
+  <!-- ========== 底部导航栏 ========== -->
+  <nav class="bottom-nav">
+    <!-- data-page 属性关联对应的页面 ID，由 JS 实现切换 -->
+    <button class="nav-item active" data-page="pageTasks">
+      <span class="nav-icon">📋</span> 任务
+    </button>
+    <button class="nav-item" data-page="pageStats">
+      <span class="nav-icon">📊</span> 统计
+    </button>
+    <button class="nav-item" data-page="pageSettings">
+      <span class="nav-icon">⚙️</span> 设置
+    </button>
+  </nav>
+</div>
+
+<!-- ========== Toast 轻提示（全局，固定定位） ========== -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ====================================================================
+//  模块：本地存储工具 (Storage)
+//  封装 localStorage 的读写，自动处理 JSON 序列化/反序列化
+//  并提供 fallback 默认值和异常保护
+// ====================================================================
+const STORAGE = {
+  /**
+   * 从 localStorage 读取数据
+   * @param {string} key - 存储的键名
+   * @param {*} fallback - 如果键不存在或解析失败时的默认值
+   * @returns {*} 解析后的数据或 fallback
+   */
+  get(key, fallback) {
+    try {
+      // JSON.parse 可能抛异常（数据损坏），?? 处理 null/undefined
+      return JSON.parse(localStorage.getItem(key)) ?? fallback;
+    }
+    catch { return fallback; }
+  },
+  /**
+   * 将数据写入 localStorage
+   * @param {string} key - 存储的键名
+   * @param {*} value - 要存储的值（会自动 JSON.stringify）
+   */
+  set(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+  }
+};
+
+// ====================================================================
+//  模块：音频引擎 (Audio)
+//  使用 Web Audio API 生成简单的提示音效
+//  无需加载外部音频文件，全部通过振荡器合成
+// ====================================================================
+const Audio = (() => {
+  // AudioContext 实例（懒初始化，首次使用时创建）
+  let ctx = null;
+
+  /**
+   * 获取或创建 AudioContext
+   * 懒加载模式：只有在第一次发声时才创建，避免浏览器自动播放限制
+   */
+  function getCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    return ctx;
+  }
+
+  /**
+   * 播放一个单频音
+   * @param {number} freq - 频率（Hz），如 800 为高音，400 为低音
+   * @param {number} duration - 持续时长（秒）
+   * @param {string} type - 波形类型：'sine'(正弦) / 'square'(方波) / 'triangle'(三角波)
+   */
+  function beep(freq, duration, type = 'sine') {
+    try {
+      const c = getCtx();
+      // 创建振荡器（音源）
+      const osc = c.createOscillator();
+      // 创建增益节点（音量控制）
+      const gain = c.createGain();
+
+      osc.type = type;
+      osc.frequency.value = freq;       // 设置频率
+
+      // 音量包络：从 0.3 指数衰减到 0.01，模拟自然的淡出效果
+      gain.gain.setValueAtTime(0.3, c.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, c.currentTime + duration);
+
+      // 连接：振荡器 → 增益 → 输出
+      osc.connect(gain);
+      gain.connect(c.destination);
+
+      // 播放并定时停止
+      osc.start(c.currentTime);
+      osc.stop(c.currentTime + duration);
+    } catch(e) { /* 静默忽略音频播放失败（如浏览器不支持） */ }
+  }
+
+  /**
+   * 播放完成提示音（五次交替音高，类似闹钟）
+   * 使用方波产生更有辨识度的声音
+   */
+  function playAlert() {
+    [800, 600, 800, 600, 800].forEach((f, i) => {
+      setTimeout(() => beep(f, 0.2, 'square'), i * 250); // 每 250ms 响一次
+    });
+  }
+
+  /**
+   * 播放点击反馈音（短促的高音）
+   */
+  function playClick() {
+    beep(1000, 0.05, 'sine');
+  }
+
+  return { playAlert, playClick, beep };
+})();
+
+// ====================================================================
+//  模块：桌面通知 (Notifications)
+//  在番茄完成或休息结束时发送浏览器通知
+//  仅在页面不可见时发送（用户切到其他标签页时）
+// ====================================================================
+const Notify = (() => {
+  let permitted = false;  // 是否已获得通知权限
+
+  /** 请求通知权限（在用户首次操作时调用，避免页面加载时弹窗） */
+  function request() {
+    if (!('Notification' in window)) return;           // 浏览器不支持
+    if (Notification.permission === 'granted') {        // 已授权
+      permitted = true;
+      return;
+    }
+    if (Notification.permission === 'default') {        // 未决定，发起请求
+      Notification.requestPermission().then(p => {
+        permitted = p === 'granted';
+      });
+    }
+  }
+
+  /**
+   * 发送通知
+   * @param {string} title - 通知标题
+   * @param {string} body - 通知正文
+   * 只在有权限且页面不可见时发送，避免用户在看着页面时弹出多余通知
+   */
+  function send(title, body) {
+    if (permitted && document.hidden) {
+      new Notification(title, { body, icon: '🍅', silent: true });
+    }
+  }
+
+  return { request, send };
+})();
+
+// ====================================================================
+//  模块：设置管理器 (Settings)
+//  管理番茄闹钟的各项配置参数，持久化到 localStorage
+//  提供秒数转换方法，方便计时器直接使用
+// ====================================================================
+
+/** 默认设置值，用于首次使用和恢复默认 */
+const DEFAULTS = {
+  focus: 25,              // 专注时长（分钟）
+  shortBreak: 5,          // 短休息时长（分钟）
+  longBreak: 15,          // 长休息时长（分钟）
+  longBreakInterval: 4    // 每几个番茄后进行一次长休息
+};
+
+const Settings = (() => {
+  // 从 localStorage 加载设置，没有则用默认值
+  let data = STORAGE.get('pomodoro_settings', { ...DEFAULTS });
+
+  /** 获取当前设置对象引用（只读语义，修改请通过 Settings.set()） */
+  function get() { return data; }
+
+  /** 修改单个设置项并保存 */
+  function set(key, value) {
+    data[key] = value;
+    STORAGE.set('pomodoro_settings', data);
+  }
+
+  /** 恢复所有设置为默认值 */
+  function reset() {
+    data = { ...DEFAULTS };
+    STORAGE.set('pomodoro_settings', data);
+  }
+
+  // ---- 便捷方法：直接返回秒数，方便计时器使用 ----
+
+  /** 专注时长（秒） */
+  function focusSec() { return data.focus * 60; }
+
+  /** 短休息时长（秒） */
+  function shortBreakSec() { return data.shortBreak * 60; }
+
+  /** 长休息时长（秒） */
+  function longBreakSec() { return data.longBreak * 60; }
+
+  return { get, set, reset, focusSec, shortBreakSec, longBreakSec };
+})();
+
+// ====================================================================
+//  模块：统计管理器 (Stats)
+//  按日期记录每日完成的番茄数和任务数
+//  数据格式：{ "2024-01-15": { pomodoros: 5, tasks: 3 }, ... }
+// ====================================================================
+const Stats = (() => {
+  // 从 localStorage 加载统计数据
+  let data = STORAGE.get('pomodoro_stats', {});
+
+  /** 获取今天的日期字符串（YYYY-MM-DD 格式） */
+  function today() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  /** 确保今天的数据条目存在，返回日期键 */
+  function ensureToday() {
+    const d = today();
+    if (!data[d]) data[d] = { pomodoros: 0, tasks: 0 };
+    return d;
+  }
+
+  /** 记录完成一个番茄（今天番茄数 +1） */
+  function recordPomodoro() {
+    data[ensureToday()].pomodoros++;
+    STORAGE.set('pomodoro_stats', data);
+  }
+
+  /** 记录完成一个任务（今天任务数 +1） */
+  function recordTaskDone() {
+    data[ensureToday()].tasks++;
+    STORAGE.set('pomodoro_stats', data);
+  }
+
+  /** 计算累计完成的番茄总数 */
+  function getTotalPomodoros() {
+    return Object.values(data).reduce((s, d) => s + d.pomodoros, 0);
+  }
+
+  /** 计算累计专注总分钟数（番茄数 × 单次专注时长） */
+  function getTotalFocusMinutes() {
+    return getTotalPomodoros() * Settings.get().focus;
+  }
+
+  /**
+   * 获取最近 7 天的统计数据（用于柱状图）
+   * @returns {Array<{date, label, pomodoros, isToday}>}
+   */
+  function getLast7Days() {
+    const result = [];
+    for (let i = 6; i >= 0; i--) {          // 从 6 天前到今天
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      result.push({
+        date: key,
+        // 今天显示"今天"，其他显示 M/D 格式
+        label: i === 0 ? '今天' : `${d.getMonth()+1}/${d.getDate()}`,
+        pomodoros: data[key]?.pomodoros ?? 0,  // 可选链 + 空值合并
+        isToday: i === 0
+      });
+    }
+    return result;
+  }
+
+  return { recordPomodoro, recordTaskDone, getTotalPomodoros, getTotalFocusMinutes, getLast7Days };
+})();
+
+// ====================================================================
+//  模块：任务管理器 (Task Manager)
+//  管理待办任务列表的 CRUD 操作
+//  任务数据结构：
+//    { id, title, done, pomodoros(关联的番茄数), createdAt }
+// ====================================================================
+const TaskManager = (() => {
+  // 从 localStorage 加载任务列表
+  let tasks = STORAGE.get('pomodoro_tasks', []);
+
+  // 自增 ID 计数器：从已有任务中找最大 ID，新任务从该值 +1 开始
+  let idCounter = tasks.reduce((m, t) => Math.max(m, t.id), 0);
+
+  /** 将任务列表持久化到 localStorage */
+  function save() { STORAGE.set('pomodoro_tasks', tasks); }
+
+  /** 获取所有任务的副本 */
+  function getAll() { return [...tasks]; }
+
+  /** 获取未完成的任务列表 */
+  function getActive() { return tasks.filter(t => !t.done); }
+
+  /** 根据 ID 查找单个任务 */
+  function getById(id) { return tasks.find(t => t.id === id); }
+
+  /**
+   * 添加新任务
+   * @param {string} title - 任务标题
+   * @returns {object} 新创建的任务对象
+   */
+  function add(title) {
+    const task = {
+      id: ++idCounter,             // 自增 ID
+      title: title.trim(),         // 去除首尾空格
+      done: false,                 // 初始未完成
+      pomodoros: 0,                // 初始关联番茄数 = 0
+      createdAt: Date.now()        // 创建时间戳
+    };
+    tasks.unshift(task);           // 添加到数组头部（最新任务在最上面）
+    save();
+    return task;
+  }
+
+  /**
+   * 删除任务（通过 ID）
+   * @param {number} id
+   */
+  function remove(id) {
+    tasks = tasks.filter(t => t.id !== id);
+    save();
+  }
+
+  /**
+   * 切换任务的完成状态
+   * @param {number} id
+   */
+  function toggle(id) {
+    const t = tasks.find(t => t.id === id);
+    if (t) {
+      t.done = !t.done;
+      if (t.done) Stats.recordTaskDone();  // 完成任务时记录统计
+      save();
+    }
+  }
+
+  /**
+   * 给指定任务增加一个完成的番茄计数
+   * @param {number} id - 关联的任务 ID
+   */
+  function addPomodoro(id) {
+    const t = tasks.find(t => t.id === id);
+    if (t) { t.pomodoros++; save(); }
+  }
+
+  return { getAll, getActive, getById, add, remove, toggle, addPomodoro };
+})();
+
+// ====================================================================
+//  模块：计时器引擎 (Timer Engine)
+//  核心计时逻辑：管理专注/休息阶段的切换、倒计时、状态机
+//
+//  状态机：
+//    IDLE → RUNNING → PAUSED → RUNNING → ... → IDLE
+//
+//  阶段流转：
+//    FOCUS → SHORT_BREAK → FOCUS → ... → LONG_BREAK → FOCUS → ...
+// ====================================================================
+const Timer = (() => {
+  // ---- 常量定义 ----
+  /** 计时阶段枚举 */
+  const PHASE = { FOCUS: 'focus', SHORT: 'shortBreak', LONG: 'longBreak' };
+  /** 计时器状态枚举 */
+  const STATE = { IDLE: 'idle', RUNNING: 'running', PAUSED: 'paused' };
+
+  // ---- 状态变量 ----
+  let state = STATE.IDLE;                          // 当前计时器状态
+  let phase = PHASE.FOCUS;                         // 当前阶段（专注/休息）
+  let remaining = Settings.focusSec();              // 剩余秒数
+  let totalDuration = Settings.focusSec();          // 当前阶段总秒数（用于进度计算）
+  let cycleCount = 0;                              // 已完成的番茄数（在当前轮次中）
+  let activeTaskId = null;                         // 当前关联的任务 ID
+  let intervalId = null;                           // setInterval 的 ID
+
+  // ---- 恢复上次状态（页面刷新后，如果计时器处于暂停状态则恢复） ----
+  const saved = STORAGE.get('pomodoro_state', null);
+  if (saved) {
+    phase = saved.phase;
+    remaining = saved.remaining;
+    cycleCount = saved.cycle;
+    activeTaskId = saved.taskId;
+    totalDuration = getPhaseDuration(phase);
+    state = STATE.PAUSED;              // 恢复后设为暂停状态
+  }
+
+  /**
+   * 获取指定阶段的时长（秒）
+   * @param {string} p - 阶段标识
+   * @returns {number} 秒数
+   */
+  function getPhaseDuration(p) {
+    if (p === PHASE.FOCUS) return Settings.focusSec();
+    if (p === PHASE.SHORT) return Settings.shortBreakSec();
+    return Settings.longBreakSec();
+  }
+
+  // ---- 观察者模式：UI 通过 onChange 订阅状态变化 ----
+  const listeners = new Set();
+
+  /**
+   * 注册状态变化监听器
+   * @param {function} fn - 回调函数，参数为完整状态对象
+   * @returns {function} 取消监听的函数
+   */
+  function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+  /** 通知所有监听器状态已变化（每个监听器独立 try/catch，互不干扰） */
+  function emit() {
+    const payload = { state, phase, remaining, totalDuration, cycleCount, activeTaskId };
+    listeners.forEach(fn => { try { fn(payload); } catch(e) { console.error(e); } });
+  }
+
+  /** 将当前计时状态保存到 localStorage（用于页面刷新恢复） */
+  function saveState() {
+    STORAGE.set('pomodoro_state', {
+      phase, remaining, cycle: cycleCount, taskId: activeTaskId
+    });
+  }
+
+  /** 停止 setInterval 定时器并清空 ID */
+  function stopInterval() {
+    clearInterval(intervalId);
+    intervalId = null;
+  }
+
+  // ---- 核心计时逻辑 ----
+
+  /**
+   * 每秒执行一次（由 setInterval 驱动）
+   * 递减倒计时，到 0 时触发阶段结束
+   */
+  function tick() {
+    remaining--;
+    if (remaining <= 0) {
+      finishPhase();     // 倒计时结束，进入阶段切换流程
+      return;
+    }
+    saveState();         // 每秒保存状态
+    emit();              // 通知 UI 更新
+  }
+
+  /**
+   * 完成当前阶段，自动切换到下一个阶段
+   * 这是计时器最核心的逻辑：
+   *   专注结束 → 判断短休息/长休息 → 休息结束 → 新专注
+   */
+  function finishPhase() {
+    stopInterval();                  // 停止计时
+
+    let notifyTitle, notifyBody;
+
+    if (phase === PHASE.FOCUS) {
+      // ===== 专注阶段结束 =====
+      cycleCount++;                  // 本轮番茄计数 +1
+      Stats.recordPomodoro();        // 记录到统计数据
+      if (activeTaskId) TaskManager.addPomodoro(activeTaskId);  // 关联到任务
+
+      notifyTitle = '🍅 番茄完成！';
+      notifyBody = '专注时间结束，休息一下吧～';
+
+      // 判断下一个休息类型：每 N 个番茄触发一次长休息
+      phase = (cycleCount % Settings.get().longBreakInterval === 0)
+        ? PHASE.LONG                 // 长休息
+        : PHASE.SHORT;               // 短休息
+    } else {
+      // ===== 休息阶段结束 =====
+      notifyTitle = '⏰ 休息结束！';
+      notifyBody = '该开始新的番茄了～';
+      phase = PHASE.FOCUS;           // 回到专注阶段
+      activeTaskId = null;           // 清除任务关联（新一轮专注需重新选择）
+    }
+
+    // 统一的阶段结束后处理
+    Audio.playAlert();               // 播放提示音
+    Notify.send(notifyTitle, notifyBody);
+
+    // 重置倒计时为下一阶段的时长
+    remaining = getPhaseDuration(phase);
+    totalDuration = remaining;
+    state = STATE.IDLE;              // 回到空闲状态，等待用户手动开始
+    STORAGE.set('pomodoro_state', null);  // 清除保存的状态
+    emit();
+  }
+
+  // ---- 公开的控制方法 ----
+
+  /**
+   * 开始计时
+   * - 从 IDLE 状态：全新开始
+   * - 从 PAUSED 状态：继续之前的倒计时
+   */
+  function start() {
+    if (state === STATE.IDLE) {
+      totalDuration = getPhaseDuration(phase);
+      remaining = totalDuration;
+    }
+    state = STATE.RUNNING;
+    if (!intervalId) intervalId = setInterval(tick, 1000);  // 每秒 tick 一次
+    emit();
+  }
+
+  /**
+   * 暂停计时
+   * 清除定时器并保存当前状态到 localStorage
+   */
+  function pause() {
+    if (state === STATE.RUNNING) {
+      state = STATE.PAUSED;
+      stopInterval();
+      saveState();     // 暂停时保存，以便刷新页面后恢复
+      emit();
+    }
+  }
+
+  /**
+   * 重置计时器
+   * 清除所有状态，回到初始的专注阶段
+   */
+  function reset() {
+    stopInterval();
+    state = STATE.IDLE;
+    phase = PHASE.FOCUS;
+    cycleCount = 0;
+    activeTaskId = null;
+    remaining = Settings.focusSec();
+    totalDuration = remaining;
+    STORAGE.set('pomodoro_state', null);  // 清除持久化状态
+    emit();
+  }
+
+  /**
+   * 跳过当前阶段
+   * 直接调用 finishPhase() 进入下一阶段
+   */
+  function skip() {
+    stopInterval();
+    finishPhase();
+  }
+
+  /** 设置当前关联的任务 */
+  function setActiveTask(id) {
+    activeTaskId = id;
+    emit();
+  }
+
+  /** 获取当前完整状态（同步方法，不需要监听器） */
+  function getState() {
+    return { state, phase, remaining, totalDuration, cycleCount, activeTaskId };
+  }
+
+  /**
+   * 刷新时长设置
+   * 当用户在设置页修改时长后，如果计时器处于空闲状态，立即更新显示
+   */
+  function refreshDuration() {
+    if (state === STATE.IDLE) {
+      remaining = getPhaseDuration(phase);
+      totalDuration = remaining;
+      emit();
+    }
+  }
+
+  return {
+    start, pause, reset, skip, setActiveTask, getState, onChange, refreshDuration,
+    PHASE, STATE
+  };
+})();
+
+// ====================================================================
+//  模块：UI 引用 & 工具函数
+//  缓存所有 DOM 元素的引用，定义格式化等工具方法
+// ====================================================================
+
+/** 所有需要操作的 DOM 元素引用（集中管理，避免到处写 document.getElementById） */
+const UI = {
+  ringProgress: document.getElementById('ringProgress'),   // SVG 进度圆环
+  timerTime: document.getElementById('timerTime'),         // 时间显示
+  timerPhase: document.getElementById('timerPhase'),       // 阶段标签
+  cycleDots: document.getElementById('cycleDots'),         // 番茄计数点容器
+  activeTask: document.getElementById('activeTask'),       // 当前关联任务
+  btnStart: document.getElementById('btnStart'),           // 开始/暂停按钮
+  btnSkip: document.getElementById('btnSkip'),             // 跳过按钮
+  btnReset: document.getElementById('btnReset'),           // 重置按钮
+  taskInput: document.getElementById('taskInput'),         // 任务输入框
+  taskList: document.getElementById('taskList'),           // 任务列表容器
+  taskEmpty: document.getElementById('taskEmpty'),         // 任务空状态
+  statTotalPomos: document.getElementById('statTotalPomos'), // 统计：总番茄数
+  statTotalTime: document.getElementById('statTotalTime'),   // 统计：总时长
+  barChart: document.getElementById('barChart'),             // 统计：柱状图容器
+  statsEmpty: document.getElementById('statsEmpty'),         // 统计空状态
+  toast: document.getElementById('toast'),                   // Toast 元素
+};
+
+/** SVG 圆环周长：从 DOM 中读取 r 属性动态计算，与 SVG 标记保持同步 */
+const RING_RADIUS = parseFloat(document.querySelector('.ring-bg')?.getAttribute('r') || 94);
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+/**
+ * 将秒数格式化为 MM:SS 显示
+ * @param {number} seconds - 总秒数
+ * @returns {string} 格式如 "25:00"
+ */
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  // padStart(2, '0') 保证始终两位数，如 05:03
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * 根据计时器状态更新整个 UI
+ * 这是连接 Timer 引擎和 DOM 的核心函数
+ * 每次 Timer 状态变化时都会触发
+ *
+ * @param {object} state - Timer.getState() 返回的完整状态对象
+ */
+function updateTimerDisplay(state) {
+  const { phase, remaining, totalDuration, cycleCount, activeTaskId } = state;
+  const F = Timer.PHASE;          // 阶段常量别名
+  const S = Timer.STATE;          // 状态常量别名
+  const isRunning = state.state === S.RUNNING;
+  const isPaused = state.state === S.PAUSED;
+  const timeStr = formatTime(remaining);
+
+  // ---- 1. 更新倒计时数字 ----
+  UI.timerTime.textContent = timeStr;
+
+  // ---- 2. 更新 SVG 圆环进度 ----
+  // stroke-dashoffset: 圆环周长 * (1 - 进度百分比)
+  // 当 offset = 周长时，进度为 0（全空）；当 offset = 0 时，进度为 100%（全满）
+  const progress = totalDuration > 0 ? remaining / totalDuration : 1;
+  const offset = RING_CIRCUMFERENCE * (1 - progress);
+  UI.ringProgress.setAttribute('stroke-dashoffset', offset);
+
+  // ---- 3. 根据阶段切换进度环和标签颜色 ----
+  setPhaseClass(UI.ringProgress, phase);
+  setPhaseClass(UI.timerPhase, phase);
+
+  // ---- 4. 更新阶段标签文字 ----
+  UI.timerPhase.textContent = PHASE_LABELS[phase];
+
+  // ---- 5. 更新主按钮文字和样式 ----
+  if (isRunning) {
+    // 运行中：显示"暂停"，按钮变橙色
+    UI.btnStart.textContent = '⏸ 暂停';
+    UI.btnStart.classList.add('running');
+  } else {
+    // 暂停时显示"继续"，空闲时显示"开始"
+    UI.btnStart.textContent = isPaused ? '▶ 继续' : '▶ 开始';
+    UI.btnStart.classList.remove('running');
+  }
+
+  // ---- 6. 控制跳过按钮的显示 ----
+  // 只在运行或暂停时显示跳过按钮，空闲时隐藏
+  UI.btnSkip.style.visibility = (isRunning || isPaused) ? 'visible' : 'hidden';
+
+  // ---- 7. 渲染番茄周期指示点 ----
+  // 例如：长休息间隔 = 4，则显示 4 个点
+  //   - 已完成的番茄 → 红色实心  |  当前进行中的 → 红色+光晕  |  未开始的 → 灰色
+  const interval = Settings.get().longBreakInterval;
+  // 统一计算已完成数：长休息时全部完成，否则取 cycleCount % interval
+  const completed = (phase === F.LONG) ? interval : (cycleCount % interval);
+  const currentIdx = (phase === F.FOCUS && (isRunning || isPaused)) ? completed + 1 : -1;
+
+  UI.cycleDots.innerHTML = Array.from({ length: interval }, (_, i) => {
+    const idx = i + 1;
+    let cls = 'cycle-dot';
+    if (idx <= completed) cls += ' done';
+    else if (idx === currentIdx) cls += ' current';
+    return `<div class="${cls}"></div>`;
+  }).join('');
+
+  // ---- 8. 显示当前关联的任务 ----
+  // 默认空，只有存在且找到关联任务且处于专注阶段时才显示
+  let taskHtml = '';
+  if (activeTaskId && phase === F.FOCUS) {
+    const task = TaskManager.getById(activeTaskId);
+    if (task) taskHtml = `🎯 当前任务：<span>${escapeHtml(task.title)}</span>`;
+  }
+  UI.activeTask.innerHTML = taskHtml;
+
+  // ---- 9. 更新浏览器标签页标题 ----
+  // 仅在时间字符串变化时更新（减少不必要的 document.title 写入）
+  if (timeStr !== updateTimerDisplay._lastTimeStr) {
+    updateTimerDisplay._lastTimeStr = timeStr;
+    document.title = `${timeStr} - ${PHASE_LABELS[phase]} | 番茄闹钟`;
+  }
+}
+/** 缓存上一次显示的时间字符串，避免每秒都写入 document.title */
+updateTimerDisplay._lastTimeStr = '';
+
+/** HTML 转义用的隐藏 DOM 节点（模块级缓存，避免每次调用都 createElement） */
+const _escapeDiv = document.createElement('div');
+
+/**
+ * HTML 转义函数
+ * 防止用户输入的任务标题中包含 HTML 标签导致 XSS 攻击
+ * 原理：利用浏览器的 textContent 自动转义 HTML 实体
+ * @param {string} str - 用户输入的原始字符串
+ * @returns {string} 转义后的安全字符串
+ */
+function escapeHtml(str) {
+  _escapeDiv.textContent = str;  // textContent 自动转义 < > & " 等
+  return _escapeDiv.innerHTML;   // 取回已转义的 HTML 字符串
+}
+
+// ====================================================================
+//  阶段标签映射 & 辅助函数
+// ====================================================================
+
+/** 阶段 → 中文显示标签的映射表（单一来源，phaseLabel badge 和 document.title 共用） */
+const PHASE_LABELS = { focus: '专注', shortBreak: '短休息', longBreak: '长休息' };
+
+/**
+ * 为元素设置阶段 CSS 类
+ * 先清除旧的 break/long-break 类，再根据当前阶段添加
+ * @param {HTMLElement} el - 目标元素
+ * @param {string} phase - 当前阶段标识
+ */
+function setPhaseClass(el, phase) {
+  el.classList.remove('break', 'long-break');
+  if (phase === Timer.PHASE.SHORT) el.classList.add('break');
+  if (phase === Timer.PHASE.LONG) el.classList.add('long-break');
+}
+
+// ====================================================================
+//  Toast 轻提示
+//  在屏幕顶部居中显示一条消息，2 秒后自动消失
+// ====================================================================
+
+/** Toast 显示时长（毫秒） */
+const TOAST_DURATION_MS = 2000;
+
+let toastTimer = null;  // 定时器 ID，用于取消上一个还未消失的 toast
+
+/**
+ * 显示 Toast 提示
+ * @param {string} msg - 提示文本
+ * 如果已有 toast 正在显示，会先取消再显示新的
+ */
+function showToast(msg) {
+  if (toastTimer) clearTimeout(toastTimer);     // 取消上一个定时器
+  UI.toast.textContent = msg;
+  UI.toast.classList.add('show');                // 触发淡入动画
+  toastTimer = setTimeout(() => UI.toast.classList.remove('show'), TOAST_DURATION_MS);
+}
+
+// ====================================================================
+//  渲染函数：任务列表 (Render Tasks)
+//  从 TaskManager 读取数据，动态生成任务列表 DOM
+//  未完成任务在上，已完成任务在下
+// ====================================================================
+function renderTasks() {
+  const tasks = TaskManager.getAll();
+
+  // 清空列表，重新渲染
+  UI.taskList.innerHTML = '';
+
+  // 根据是否有任务来控制空状态提示的显示
+  UI.taskEmpty.style.display = tasks.length === 0 ? 'block' : 'none';
+
+  // 分组：未完成 + 已完成
+  const activeTasks = tasks.filter(t => !t.done);
+  const doneTasks = tasks.filter(t => t.done);
+
+  /**
+   * 渲染单个任务项为 DOM 元素
+   * 结构：[✓复选框] [任务名] [🍅番茄数] [🎯聚焦] [✕删除]
+   * @param {object} task - 任务对象
+   * @returns {HTMLElement} <li> 元素
+   */
+  function renderItem(task) {
+    const li = document.createElement('li');
+    li.className = 'task-item';
+
+    // -- 完成复选框 --
+    const check = document.createElement('div');
+    check.className = `task-check${task.done ? ' done' : ''}`;
+    check.textContent = task.done ? '✓' : '';
+    check.addEventListener('click', () => {
+      Audio.playClick();
+      TaskManager.toggle(task.id);   // 切换完成状态
+      renderTasks();                 // 重新渲染
+    });
+
+    // -- 任务标题 --
+    const title = document.createElement('span');
+    title.className = `task-title${task.done ? ' done' : ''}`;
+    title.textContent = task.title;
+
+    // -- 关联番茄数 --
+    const pomos = document.createElement('span');
+    pomos.className = 'task-pomos';
+    pomos.innerHTML = `🍅 ${task.pomodoros}`;
+
+    // -- 操作按钮区 --
+    const actions = document.createElement('div');
+    actions.className = 'task-actions';
+
+    // 聚焦按钮（只有未完成任务才显示）
+    if (!task.done) {
+      const focusBtn = document.createElement('button');
+      focusBtn.className = 'task-btn focus';
+      focusBtn.title = '关联到当前番茄';
+      focusBtn.textContent = '🎯';
+      focusBtn.addEventListener('click', () => {
+        Audio.playClick();
+        Timer.setActiveTask(task.id);         // 将此任务关联到当前计时
+        showToast(`已关联任务：${task.title}`);
+      });
+      actions.appendChild(focusBtn);
+    }
+
+    // 删除按钮
+    const delBtn = document.createElement('button');
+    delBtn.className = 'task-btn delete';
+    delBtn.title = '删除';
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', () => {
+      // 如果删除的是当前关联的任务，先取消关联（仅在需要时才调用）
+      if (Timer.getState().activeTaskId === task.id) Timer.setActiveTask(null);
+      TaskManager.remove(task.id);
+      renderTasks();
+      showToast('任务已删除');
+    });
+    actions.appendChild(delBtn);
+
+    // 按顺序组装
+    li.appendChild(check);
+    li.appendChild(title);
+    li.appendChild(pomos);
+    li.appendChild(actions);
+    return li;
+  }
+
+  // 先渲染未完成任务，再渲染已完成任务
+  activeTasks.forEach(t => UI.taskList.appendChild(renderItem(t)));
+  doneTasks.forEach(t => UI.taskList.appendChild(renderItem(t)));
+}
+
+// ====================================================================
+//  渲染函数：统计页 (Render Stats)
+//  更新统计卡片数字和近 7 天柱状图
+// ====================================================================
+function renderStats() {
+  const totalPomos = Stats.getTotalPomodoros();
+  const totalMin = Stats.getTotalFocusMinutes();
+
+  // 格式化时间：超过 60 分钟显示为 XhYm，否则显示 Xm
+  const hours = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  const timeStr = hours > 0 ? `${hours}h${mins}m` : `${mins}m`;
+
+  // 更新统计卡片
+  UI.statTotalPomos.textContent = totalPomos;
+  UI.statTotalTime.textContent = timeStr;
+
+  // 渲染柱状图
+  const days = Stats.getLast7Days();
+  // 找到最大值，用于计算每根柱子的高度百分比（至少为 1，避免除以 0）
+  const maxVal = Math.max(...days.map(d => d.pomodoros), 1);
+
+  // 动态生成柱子 HTML
+  UI.barChart.innerHTML = days.map(d => {
+    // 高度百分比 = 当前值 / 最大值 * 100
+    // 但有数据时至少显示 8% 高度（视觉上不会完全看不见）
+    const pct = Math.max((d.pomodoros / maxVal) * 100, d.pomodoros > 0 ? 8 : 0);
+    return `
+      <div class="bar-col">
+        <div class="bar-value">${d.pomodoros}</div>
+        <div class="bar${d.isToday ? ' today' : ''}" style="height:${pct}%"></div>
+        <div class="bar-label">${d.label}</div>
+      </div>
+    `;
+  }).join('');
+
+  // 空状态：没有任何番茄记录时显示
+  UI.statsEmpty.style.display = totalPomos === 0 ? 'block' : 'none';
+}
+
+// ====================================================================
+//  渲染函数：设置页 (Load Settings to Form / Apply Settings from Form)
+//  loadSettingsToForm: 将 Settings 数据填充到表单输入框
+//  applySettingsFromForm: 从表单读取值并保存到 Settings
+// ====================================================================
+
+/** 将当前设置值填入表单 */
+function loadSettingsToForm() {
+  const s = Settings.get();
+  document.getElementById('setFocus').value = s.focus;
+  document.getElementById('setShortBreak').value = s.shortBreak;
+  document.getElementById('setLongBreak').value = s.longBreak;
+  document.getElementById('setInterval').value = s.longBreakInterval;
+}
+
+/** 从表单读取值并应用设置（含输入合法性保护，fallback 值引用 DEFAULTS 单一来源） */
+function applySettingsFromForm() {
+  // Math.max 确保值不低于最小值；|| DEFAULTS.xxx 处理输入为空或非数字的情况
+  Settings.set('focus', Math.max(1, parseInt(document.getElementById('setFocus').value) || DEFAULTS.focus));
+  Settings.set('shortBreak', Math.max(1, parseInt(document.getElementById('setShortBreak').value) || DEFAULTS.shortBreak));
+  Settings.set('longBreak', Math.max(1, parseInt(document.getElementById('setLongBreak').value) || DEFAULTS.longBreak));
+  Settings.set('longBreakInterval', Math.max(2, parseInt(document.getElementById('setInterval').value) || DEFAULTS.longBreakInterval));
+
+  // 通知计时器设置已更新（如果空闲则刷新显示）
+  Timer.refreshDuration();
+  showToast('设置已保存 ✓');
+}
+
+// ====================================================================
+//  页面导航 (Page Navigation)
+//  切换底部三个 Tab 对应的内容页面
+// ====================================================================
+
+/**
+ * 切换到指定页面
+ * @param {string} pageId - 目标页面的 DOM ID（如 'pageTasks', 'pageStats', 'pageSettings'）
+ */
+function switchPage(pageId) {
+  // 隐藏所有页面
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  // 取消所有导航项的高亮
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+
+  // 激活目标页面
+  document.getElementById(pageId).classList.add('active');
+  // 激活对应的导航项（通过 data-page 属性匹配）
+  document.querySelector(`[data-page="${pageId}"]`).classList.add('active');
+
+  // 切换到统计页时自动刷新数据
+  if (pageId === 'pageStats') renderStats();
+  // 切换到设置页时加载当前设置到表单
+  if (pageId === 'pageSettings') loadSettingsToForm();
+}
+
+// ====================================================================
+//  事件绑定 (Event Bindings)
+//  将所有用户交互与对应的处理函数连接起来
+// ====================================================================
+
+// ---- 主按钮：开始 / 暂停 ----
+UI.btnStart.addEventListener('click', () => {
+  const s = Timer.getState();
+  if (s.state === Timer.STATE.RUNNING) {
+    // 运行中 → 暂停
+    Timer.pause();
+  } else {
+    // 空闲或暂停 → 开始/继续
+    // 首次启动时请求桌面通知权限
+    Notify.request();
+    Timer.start();
+    // 只有全新开始时播放点击音效
+    if (s.state === Timer.STATE.IDLE) Audio.playClick();
+  }
+});
+
+// ---- 跳过按钮 ----
+UI.btnSkip.addEventListener('click', () => {
+  Timer.skip();
+  Audio.playClick();
+});
+
+// ---- 重置按钮 ----
+UI.btnReset.addEventListener('click', () => {
+  // 二次确认防止误操作
+  if (confirm('确定要重置计时器吗？当前进度将丢失。')) {
+    Timer.reset();
+  }
+});
+
+// ---- 任务输入 ----
+// 回车键添加任务
+UI.taskInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') addTask();
+});
+// 点击 ＋ 按钮添加任务
+document.getElementById('btnAddTask').addEventListener('click', addTask);
+
+/**
+ * 添加任务的统一处理函数
+ * 从输入框读取文本，非空时创建任务并更新列表
+ */
+function addTask() {
+  const val = UI.taskInput.value.trim();
+  if (!val) return;                        // 空输入忽略
+  TaskManager.add(val);
+  UI.taskInput.value = '';                 // 清空输入框
+  renderTasks();                           // 刷新列表
+  Audio.playClick();
+}
+
+// ---- 设置项变化时自动保存 ----
+// 监听所有设置输入框的 change 事件
+['setFocus', 'setShortBreak', 'setLongBreak', 'setInterval'].forEach(id => {
+  document.getElementById(id).addEventListener('change', applySettingsFromForm);
+});
+
+// ---- 恢复默认设置按钮 ----
+document.getElementById('btnResetSettings').addEventListener('click', () => {
+  Settings.reset();
+  loadSettingsToForm();        // 更新表单显示
+  Timer.refreshDuration();     // 如果计时器空闲，刷新显示
+  showToast('已恢复默认设置');
+});
+
+// ---- 底部导航栏切换 ----
+document.querySelectorAll('.nav-item').forEach(item => {
+  item.addEventListener('click', () => {
+    switchPage(item.dataset.page);  // 从 data-page 属性读取目标页面 ID
+  });
+});
+
+// ---- 键盘快捷键 ----
+document.addEventListener('keydown', (e) => {
+  // 只在非输入框时响应快捷键（避免在打字时误触）
+  if (e.target.tagName === 'INPUT') return;
+  // 空格键：开始 / 暂停
+  if (e.code === 'Space') {
+    e.preventDefault();               // 阻止页面滚动
+    const s = Timer.getState();
+    if (s.state === Timer.STATE.RUNNING) Timer.pause();
+    else Timer.start();
+  }
+});
+
+// ====================================================================
+//  应用初始化 (Initialization)
+//  页面加载完成后执行：绑定事件、渲染初始 UI
+// ====================================================================
+
+// 注册 Timer 状态变化监听 → UI 更新
+Timer.onChange(updateTimerDisplay);
+
+// 渲染初始任务列表
+renderTasks();
+
+// 渲染初始计时器显示（可能恢复上次的暂停状态）
+updateTimerDisplay(Timer.getState());
+
+// 加载设置到表单
+loadSettingsToForm();
+
+// 页面加载时静默请求通知权限（不打扰用户，已授权则直接可用）
+Notify.request();
+
+// 开发者友好的控制台欢迎信息
+console.log('🍅 番茄闹钟已就绪！');
+console.log('  按空格键 开始/暂停');
+</script>
+
+</body>
+</html>
